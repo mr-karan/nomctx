@@ -18,4 +18,8 @@ fresh: build run
 
 .PHONY: lint
 lint:
-	docker run --rm -v $(pwd):/app -w /app golangci/golangci-lint:v1.43.0 golangci-lint run -v
+	docker run --rm -v $(CURDIR):/app -w /app golangci/golangci-lint:v2.16.0 golangci-lint run -v
+
+.PHONY: test
+test:
+	go test ./...
