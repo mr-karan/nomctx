@@ -19,11 +19,12 @@ builds:
     dir: ./
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     files:
       - README.md
       - LICENSE
       - config.sample.hcl
+      - skills/nomctx/SKILL.md
 
     # this name template makes the OS and Arch compatible with the results of uname.
     name_template: >-
@@ -36,11 +37,11 @@ archives:
     # use zip for windows archives
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
 checksum:
   name_template: "checksums.txt"
 snapshot:
-  name_template: "{{ incpatch .Version }}-next"
+  version_template: "{{ incpatch .Version }}-next"
 changelog:
   sort: asc
   filters:
@@ -69,6 +70,9 @@ aurs:
       
       # config sample
       install -Dm644 "./config.sample.hcl" "${pkgdir}/usr/share/doc/nomctx/config.sample.hcl"
+
+      # agent skill
+      install -Dm644 "./skills/nomctx/SKILL.md" "${pkgdir}/usr/share/nomctx/skills/nomctx/SKILL.md"
     commit_author:
       name: goreleaserbot
       email: goreleaser@example.com
