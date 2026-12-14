@@ -22,182 +22,114 @@ To run:
 $ nomctx
 ```
 
-By default `nomctx` searches for the file in `~/.config/nomctx/config.hcl` but you can override that with `--config=</path/to/config.hcl>` flag.
-
+By default `nomctx` reads `~/.config/nomctx/config.hcl`. Override it with `--config=/path/to/config.hcl` or `NOMCTX_CONFIG`.
 
 ## Usage
 
-```bash
-NAME:
-   nomctx - Faster way to switch across multiple Nomad clusters and namespaces
-
-USAGE:
-   nomctx [global options] command [command options] 
-
-VERSION:
-   v0.2.3 (Commit: 2023-12-05 13:09:16 +0530 (ff9fe08), Build: 2024-01-30 21:06:48 +0530)
-
-COMMANDS:
-   list-clusters     List all clusters
-   list-namespaces   List all namespaces
-   set-cluster       Set the current cluster context
-   set-namespace     Set namespace
-   switch-cluster    Switch cluster
-   switch-namespace  Switch namespace
-   current-context   Display the current context
-   login             Login to a cluster
-   add-cluster       Add a new cluster to the config
-   help, h           Shows a list of commands or help for one command
-
-GLOBAL OPTIONS:
-   --config value  Path to a config file to load. (default: "~/.config/nomctx/config.hcl")
-   --help, -h      show help
-   --version, -v   print the version
+```
+nomctx use CLUSTER [--namespace NS] [--persist]   make CLUSTER active, print its exports
+nomctx ns NAMESPACE                               switch namespace on the active cluster
+nomctx login [CLUSTER] [--persist]                SSO login, then 'use' with the new token
+nomctx clusters [--json]                          list clusters
+nomctx namespaces [CLUSTER] [--json]              list namespaces on a cluster
+nomctx current [--json]                           show the active context
+nomctx env [CLUSTER] [--format shell|fish|dotenv|json]   print variables, change nothing
+nomctx exec CLUSTER [--namespace NS] -- COMMAND   run one command against CLUSTER
+nomctx add-cluster NAME --addr URL [...]          add a cluster to the config
 ```
 
-### Interactive Mode
+`set-cluster`, `switch-cluster`, `set-namespace`, `switch-namespace`, `list-clusters`, `list-namespaces` and `current-context` still work as aliases. Flags can go before or after arguments. Run `nomctx --help` or `nomctx <command> --help` for details.
 
-If you have [`fzf`](https://github.com/junegunn/fzf) installed, the tool will show an interactive prompt for switching `clusters` or `namespace`.
+Switching commands print exports on stdout and status messages on stderr, so wrap them in `eval`:
+
+```bash
+eval "$(nomctx use prod)"         # bash, zsh
+nomctx use prod --format fish | source
+```
+
+The output also unsets any `NOMAD_*` variable the new cluster does not define, so a token or TLS setting from the previous cluster can't leak over:
+
+```bash
+$ nomctx use local
+nomctx: active context: local (http://127.0.0.1:4646), namespace default
+export NOMAD_ADDR='http://127.0.0.1:4646'
+export NOMAD_NAMESPACE='default'
+unset NOMAD_TOKEN
+unset NOMAD_REGION
+...
+```
+
+### Interactive mode
+
+With [`fzf`](https://github.com/junegunn/fzf) installed, `nomctx`, `nomctx use` and `nomctx ns` without an argument open a picker. It only opens when stdin and stderr are terminals; scripts and agents get exit code 2 and a list of valid choices instead. Set `NOMCTX_NO_INTERACTIVE=1` to turn it off.
+
+```bash
+eval "$(nomctx)"
+```
 
 ![nomctx cluster img](assets/nomctx_clusters.png)
 
 ![nomctx namespace img](assets/nomctx_namespaces.png)
 
-
 ### Login with SSO
 
-If you've configured authentication with SSO, you can use `login` command to login to a cluster. This will open a browser window where you can authenticate with your SSO provider.
-
-By default, `nomctx` will login to the active cluster set in the config file. If you want to login to a specific cluster, use `--cluster=<cluster-name>` flag.
+For a cluster with an `auth` block, `login` runs `nomad login` (which opens a browser) and switches to the cluster with the new token:
 
 ```bash
-# Login to the active cluster
-nomctx login
-# or specify a cluster
-nomctx login --cluster=dev
-
-# Persist the session token to a file in `~/.config/nomctx/<cluster>.env`
-nomctx login --cluster=dev --persist
+nomctx login prod --persist       # save the token to ~/.config/nomctx/prod.env
+eval "$(nomctx login prod)"       # or export it in this shell
 ```
 
-See [Persist variables](#persist-variables) section for more details on how to persist the Nomad session tokens to a file.
+Without a cluster, it logs in to the active one.
 
-### Non Interactive Mode
+### Run a command against a cluster
 
-If you don't have `fzf`, you can use switch manually with `set-cluster=<>` and `set-namespace=<>` commands.
-
-#### List all clusters
+`exec` runs one command with that cluster's variables. The `--` is required, and everything after it goes to the command untouched. It ignores the `NOMAD_*` variables in your shell and doesn't change the active context:
 
 ```bash
-nomctx list-clusters
-local
-bangalore
-tokyo
-paris
-singapore
+nomctx exec prod -- nomad job status
+nomctx exec prod -n billing -- nomad alloc status 1234
 ```
 
-#### List all namespaces
+### Tokens
 
-```bash
-nomctx list-namespaces
-homelab
-uat
-qa
-default
-```
+The token for a cluster is the first of:
 
-#### Set a cluster
+1. `token` in `config.hcl`
+2. `NOMAD_TOKEN` in `~/.config/nomctx/<cluster>.env`, written by `--persist`
+3. `NOMAD_TOKEN` in the environment, when `NOMAD_ADDR` matches the cluster's address
 
-```bash
-nomctx set-cluster bangalore
-export NOMAD_ADDR=http://10.0.0.1:4646
-export NOMAD_TOKEN=f8cb5774-749a-4548-acc9-054df3b52e83
-export NOMAD_HTTP_AUTH=user:pass
-export NOMAD_NAMESPACE=pink
-```
-
-#### Set a namespace
-
-```bash
-nomctx set-namespace=uat    
-export NOMAD_NAMESPACE=uat
-```
-
-#### View current context
-
-```bash
-$ nomctx current-context
-Cluster: local
-Namespace: default
-```
-
-### Add a Cluster
-
-```bash
-nomctx add-cluster --cluster=<name> [--addr=<address>] [--token=<token>] [--namespace=<namespace>] [--region=<region>] [--auth-method=<method>]
-```
-
-The `add-cluster` command allows you to add a new cluster configuration to your `nomctx` setup. This command is useful for managing multiple Nomad clusters, enabling you to switch between them easily.
-
-#### Parameters
-- `--cluster`: (Required) Name of the new cluster.
-- `--addr`: (Required) Address of the cluster (e.g., `http://127.0.0.1:4646`).
-- `--token`: (Optional) Access token for the cluster.
-- `--namespace`: (Optional) Default namespace for the cluster.
-- `--region`: (Optional) Region of the cluster.
-- `--auth-method`: (Optional) Authentication method for the cluster (e.g., `"github"`).
-
-#### Examples
-Add a new cluster named `my-cluster`:
-```bash
-nomctx add-cluster --cluster="my-cluster" --addr="http://10.0.0.5:4646"
-```
-
-Add a new cluster with complete details:
-```bash
-nomctx add-cluster --cluster="my-cluster" --addr="http://10.0.0.5:4646" --token="abcd1234" --namespace="default" --region="us-west" --auth-method="github"
-```
-
-#### Notes
-- The new cluster configuration is appended to the existing `~/.config/nomctx/config.hcl` file.
-- Ensure the cluster name is unique to avoid conflicts in the configuration.
+So after `nomctx login prod --persist`, `use`, `env`, `exec` and `namespaces` pick up the token without another login.
 
 ### Persist variables
 
-With `--persist` flag, you can persist the environment variables to a file. This is useful if you want to use the variables in a script.
-The variables are written to `~/.config/nomctx/<cluster>.env` file.
+With `--persist`, `use` and `login` write the variables to `~/.config/nomctx/<cluster>.env` (mode 0600) and print nothing on stdout:
 
 ```bash
-nomctx set-cluster --persist dev
-
-# You can see the env variables are written to the file.
-cat ~/.config/nomctx/dev.env
+$ nomctx use dev --persist
+$ cat ~/.config/nomctx/dev.env
 NOMAD_ADDR=http://127.0.0.1:4646
 NOMAD_NAMESPACE=default
 ```
 
-### Set variables on shell
-
-You can use `eval` to directly set the environment variables on shell. This works with both the interactive and non-interactive modes.
-
-For eg, to switch a cluster in interactive mode **and** set the env vars on shell:
+### Add a cluster
 
 ```bash
-eval $(nomctx)
-
-# You can see the env variables are automatically exported on shell.
-env | grep NOMAD_
-NOMAD_ADDR=http://10.0.0.1:4646
-NOMAD_TOKEN=c0a7d714-46df-4c6e-954a-269578c3804d
-NOMAD_NAMESPACE=pink
-NOMAD_HTTP_AUTH=user:pass
-NOMAD_REGION=paris
+nomctx add-cluster dev --addr http://127.0.0.1:4646
+nomctx add-cluster prod --addr https://nomad.example.com --namespace web --region blr --auth-method oidc
 ```
+
+Other flags: `--token`, `--http-auth`, `--cacert`, `--client-cert`, `--client-key`. The cluster is appended to the `--config` file, which is created if missing.
+
+### Scripts and AI agents
+
+- Prefer `exec CLUSTER -- ...` and the `--json` flags on `clusters`, `namespaces` and `current`.
+- Exit codes: `0` success, `1` error, `2` usage error. `exec` returns the command's exit code.
+- [`skills/nomctx/SKILL.md`](skills/nomctx/SKILL.md) is an agent skill describing safe use.
 
 ## Configuration
 
-Here's a sample config file which shows 2 clusters: `dev` and `prod`:
+A sample config with three clusters:
 
 ```hcl
 cluster "dev" {
