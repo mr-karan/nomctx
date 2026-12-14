@@ -5,11 +5,11 @@
 
 buildGoModule rec {
   pname = "nomctx";
-  version = "0.1.0";
+  version = "0.4.0";
 
   src = ./.;
 
-  vendorHash = "sha256-9XyQGqLcvBNC/EuweehHQheAcbTNqtdmu0KScNNfoLw=";
+  vendorHash = "sha256-0O5GpZPNIr6gWaemN1HJmA+y6Wt3kf46aKDnzs4EUI0=";
 
   ldflags = [ "-s" "-w" ];
 
